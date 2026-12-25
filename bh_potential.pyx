@@ -337,14 +337,25 @@ cdef class Octree:
 
                     r_sq = r_vec[0] * r_vec[0] + r_vec[1] * r_vec[1] + r_vec[2] * r_vec[2]
 
-                    if r_sq == 0:  # skip self-interaction
-                        continue
+                    if r_sq == 0:
+                        if current_node.num_particles == 1:  # the particle itself
+                            continue
+                        r_sq = 1e-20  # centred on the COM of a populated node: open it
 
                     r = sqrt(r_sq)
 
                     # apply the Barnes-Hut approximation (if needed)
                     if (current_node.size / r) < self.theta:
                         potentials[i] += -self.G * current_node.mass / r 
+                    elif current_node.children[0] is NULL:
+                        # leaf at the maximum depth, too close for its COM: sum over its particles
+                        for j in range(current_node.num_particles):
+                            r_vec[0] = positions[i, 0] - current_node.particles[j].position[0]
+                            r_vec[1] = positions[i, 1] - current_node.particles[j].position[1]
+                            r_vec[2] = positions[i, 2] - current_node.particles[j].position[2]
+                            r_sq = r_vec[0] * r_vec[0] + r_vec[1] * r_vec[1] + r_vec[2] * r_vec[2]
+                            if r_sq > 0:
+                                potentials[i] += -self.G * current_node.particles[j].mass / sqrt(r_sq)
                     else:
                         for j in range(8):
                             if current_node.children[j] is not NULL:
@@ -406,12 +417,23 @@ cdef double _bh_single_potential(OctreeNode* root, double px, double py, double 
         r_sq = rx * rx + ry * ry + rz * rz
 
         if r_sq == 0.0:
-            continue
+            if node.num_particles == 1:   # the particle itself
+                continue
+            r_sq = 1e-20                  # centred on the COM of a populated node: open it
 
         r = sqrt(r_sq)
 
         if (node.size / r) < theta:
             potential += -G * node.mass / r
+        elif node.children[0] is NULL:
+            # leaf at the maximum depth, too close for its COM: sum over its particles
+            for j in range(node.num_particles):
+                rx = px - node.particles[j].position[0]
+                ry = py - node.particles[j].position[1]
+                rz = pz - node.particles[j].position[2]
+                r_sq = rx * rx + ry * ry + rz * rz
+                if r_sq > 0.0:
+                    potential += -G * node.particles[j].mass / sqrt(r_sq)
         else:
             for j in range(8):
                 if node.children[j] is not NULL:
